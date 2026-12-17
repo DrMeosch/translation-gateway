@@ -1,0 +1,11 @@
+# Dependencies of the model conversion, a build stage only (Dockerfile, stage models; none of this is in the image).
+# requirements-convert.txt pins them:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --emit-index-url \
+#     --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+#     requirements-convert.in -o requirements-convert.txt
+# torch is the CPU build (the "+cpu" version exists only on PyTorch's CPU index), and ctranslate2 the same release as in
+# the image, so the converted model is in the format the image reads.
+ctranslate2==4.9.3
+sentencepiece
+torch==2.16.0+cpu
+transformers

@@ -1,0 +1,204 @@
+name: Image
+
+# Builds the translation-gateway image for each platform natively on its own GitHub-hosted runner:
+#   amd64  NVIDIA GPU when one is present, CPU otherwise. No GPU here: the smoke test runs on the CPU, and a check
+#          makes sure CTranslate2 and cuBLAS find all their libraries.
+#   arm64  CPU.
+# Both run the unit tests in the image (target `test`) and tests/smoke-test.sh. CTranslate2 for amd64 is compiled
+# from source (an hour or more); the result is cached under a key of everything that goes into it.
+# Pull requests and manual runs build and test only. A push to main also publishes the tested images to
+# ghcr.io/drmeosch/translation-gateway: <short commit SHA>-amd64, <short commit SHA>-arm64 and the multi-platform
+# <short commit SHA>, and prints the "<repository>:<tag>@sha256:<digest>" references in the run summary.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/drmeosch/translation-gateway
+  PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shell scripts
+        run: shellcheck docker/build-ctranslate2.sh tests/smoke-test.sh
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      ARCH: ${{ matrix.arch }}
+      LOCAL: translation-gateway:${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        if: matrix.arch == 'amd64'
+        run: |
+          # The CUDA development image does not fit next to the runner's preinstalled toolchains
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Key of the CTranslate2 build
+        id: ctranslate2
+        if: matrix.arch == 'amd64'
+        run: |
+          # The base image, the build stage, the build script, the source patches and the Python build requirements
+          key=$({
+            grep '^FROM nvidia/cuda:.*-devel' Dockerfile
+            sed -n '/ AS ctranslate2-build$/,/^FROM scratch AS ctranslate2-amd64$/p' Dockerfile
+            cat docker/build-ctranslate2.sh docker/patches/* requirements-build.txt
+          } | sha256sum | cut -c1-32)
+          echo "key=ctranslate2-amd64-$key" >> "$GITHUB_OUTPUT"
+          echo "CTRANSLATE2_DIR=$RUNNER_TEMP/ctranslate2" >> "$GITHUB_ENV"
+
+      - name: Restore CTranslate2
+        id: restore
+        if: matrix.arch == 'amd64'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ctranslate2
+          key: ${{ steps.ctranslate2.outputs.key }}
+
+      - name: Build CTranslate2
+        if: matrix.arch == 'amd64' && steps.restore.outputs.cache-hit != 'true'
+        run: |
+          docker buildx build --platform linux/amd64 --target ctranslate2-amd64 \
+            --output "type=local,dest=$CTRANSLATE2_DIR" .
+          ls -l "$CTRANSLATE2_DIR/opt/ctranslate2/lib"
+          # The development image is not needed any more
+          docker buildx prune --force --all >/dev/null
+          df -h /
+
+      - name: Save CTranslate2
+        if: matrix.arch == 'amd64' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ctranslate2
+          key: ${{ steps.ctranslate2.outputs.key }}
+
+      - name: Unit tests
+        run: |
+          args=()
+          [ "$ARCH" != amd64 ] || args=(--build-context "ctranslate2-build=$CTRANSLATE2_DIR")
+          docker buildx build --platform "linux/$ARCH" "${args[@]}" --target test --output type=cacheonly .
+
+      - name: Build
+        run: |
+          args=()
+          [ "$ARCH" != amd64 ] || args=(--build-context "ctranslate2-build=$CTRANSLATE2_DIR")
+          version=$(sed -n 's/^ARG CTRANSLATE2_VERSION=//p' Dockerfile | head -1)
+          [[ "$version" =~ ^[0-9.]+$ ]] || { echo "::error::CTRANSLATE2_VERSION not found in the Dockerfile"; exit 1; }
+          docker buildx build --platform "linux/$ARCH" "${args[@]}" --target runtime --load \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="${GITHUB_SHA::7}-ctranslate2-$version" \
+            --tag "$LOCAL" .
+          docker image ls "$LOCAL"
+
+      - name: Check that CTranslate2 finds its libraries
+        if: matrix.arch == 'amd64'
+        run: |
+          # The GPU driver library comes from the host at runtime (NVIDIA Container Toolkit), everything else is here
+          if docker run --rm --entrypoint sh "$LOCAL" -c \
+            'ldd /opt/ctranslate2/lib/libctranslate2.so* /opt/venv/lib/python3*/site-packages/ctranslate2/*.so' \
+            | grep 'not found'; then
+            echo "::error::CTranslate2 misses libraries"; exit 1
+          fi
+          docker run --rm --entrypoint python "$LOCAL" -c '
+          import ctypes, ctranslate2
+          ctypes.CDLL("libcublas.so.12")
+          print("CTranslate2", ctranslate2.__version__, "GPUs:", ctranslate2.get_cuda_device_count(),
+                "CPU compute types:", sorted(ctranslate2.get_supported_compute_types("cpu")))'
+
+      - name: Smoke test
+        run: SMOKE_MEASURE=1 tests/smoke-test.sh "$LOCAL"
+
+      - name: Save the tested image
+        if: env.PUBLISH == 'true'
+        run: docker save "$LOCAL" | zstd -T0 -3 -q -o "$RUNNER_TEMP/image-$ARCH.tar.zst"
+
+      - name: Upload the tested image
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image-${{ matrix.arch }}.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          # Already compressed
+          compression-level: 0
+
+  publish:
+    needs: [lint, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download the tested images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tag=${GITHUB_SHA::7}
+          sources=()
+          for arch in amd64 arm64; do
+            zstd -dc "$RUNNER_TEMP/image-$arch.tar.zst" | docker load
+            rm "$RUNNER_TEMP/image-$arch.tar.zst"
+            docker tag "translation-gateway:$arch" "$IMAGE:$tag-$arch"
+            docker push --quiet "$IMAGE:$tag-$arch"
+            digest=$(docker buildx imagetools inspect "$IMAGE:$tag-$arch" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $IMAGE:$tag-$arch"; exit 1; }
+            sources+=("$IMAGE@$digest")
+            echo "- \`$IMAGE:$tag-$arch@$digest\`" >> "$RUNNER_TEMP/summary.md"
+          done
+          # The multi-platform tag points to the two images just pushed
+          docker buildx imagetools create --tag "$IMAGE:$tag" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $IMAGE:$tag"; exit 1; }
+          docker buildx imagetools inspect "$IMAGE:$tag"
+          echo "- \`$IMAGE:$tag@$digest\` (linux/amd64 and linux/arm64)" >> "$RUNNER_TEMP/summary.md"
+          {
+            echo "### Published images"
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/summary.md"
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
