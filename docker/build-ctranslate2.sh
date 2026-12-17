@@ -18,7 +18,8 @@ onednn=/opt/onednn
 
 # GPUs: compute capability 5.0 (Maxwell, the oldest CUDA 12 supports) and the list of the release wheels (5.3 is
 # left out, a Jetson that has no amd64 CPU). "86" also embeds PTX, which newer GPUs compile at load time.
-# CUDA_ARCHITECTURES replaces the list, for example "50-real" for a build that runs on Maxwell GPUs only.
+# CUDA_ARCHITECTURES replaces the list, for example "50-real" for a build that translates on Maxwell GPUs only (any
+# other GPU fails with "no kernel image is available"); for local builds and tests only, never publish such an image.
 cuda_architectures=${CUDA_ARCHITECTURES:-"50-real;60-real;61-real;70-real;75-real;80-real;86;100-real;120-real"}
 
 # oneDNN, the CPU matrix products in float32 and int8 on any x86-64 CPU, as the release wheels configure it.

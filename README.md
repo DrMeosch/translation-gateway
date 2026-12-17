@@ -17,7 +17,7 @@ needs no volume. More language pairs can be added in [`models.toml`](models.toml
 
 | Platform | Runs on |
 | --- | --- |
-| `linux/amd64` | An NVIDIA GPU with CUDA 12 (compute capability 5.0, Maxwell, and newer) when the container gets one, else the CPU (any x86-64 CPU) |
+| `linux/amd64` | An NVIDIA GPU (compute capability 5.0, Maxwell, and newer; driver 575 or newer, or a 535, 550, 560, 565, 570 or 580 branch) when the container gets one, else the CPU (any x86-64 CPU) |
 | `linux/arm64` | The CPU (64-bit ARM) |
 
 Both are published under one multi-platform tag, so `docker pull` picks the right one, and under a tag per platform.
@@ -32,9 +32,12 @@ docker run -d --name translation-gateway -p 127.0.0.1:8000:8000 \
   ghcr.io/drmeosch/translation-gateway:<short commit SHA>@sha256:<digest>
 ```
 
-On an NVIDIA GPU (amd64 host with a driver for CUDA 12 and the
-[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)), add `--gpus all`
-(or `--gpus device=<n>` for one GPU). The gateway uses the first GPU it sees.
+On an NVIDIA GPU (amd64 host with the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) and an NVIDIA driver 575
+or newer, or a driver of the 535, 550, 560, 565, 570 or 580 branch, as the CUDA 12.9 base image requires), add
+`--gpus all` (or `--gpus device=<n>` for one GPU). The gateway uses the first GPU it sees. With any other, older driver
+the Toolkit refuses to start the container with `--gpus` (it does not fall back to the CPU); `-e
+NVIDIA_DISABLE_REQUIRE=true` bypasses that check, at your own risk.
 
 The gateway has no authentication: keep the port on a private network or behind a proxy that checks keys, as above
 where it is only published on the loopback address. The container runs as an unprivileged user, works with a
@@ -258,8 +261,11 @@ docker build --target runtime -t translation-gateway .
 
 On amd64 the build compiles CTranslate2 with its CUDA kernels, which takes a long time (two hours or more on 4 cores)
 but needs no GPU; `--build-arg BUILD_JOBS=<n>` limits the parallel compile jobs, each of which needs a few GB of
-memory, and `--build-arg CUDA_ARCHITECTURES=50-real` compiles for one GPU generation only (here Maxwell, compute
-capability 5.x), which is much faster. On arm64 the build uses the CTranslate2 release wheel and takes a few minutes.
+memory. `--build-arg CUDA_ARCHITECTURES=<list>` (for example `50-real`, Maxwell, compute capability 5.x) compiles for
+the listed GPU generations only, which is much faster; an image built so translates on a GPU only for those
+generations (on any other GPU every translation fails with "no kernel image is available"). It is meant for local
+builds and tests only and must not be published; the published images always use the full list in
+`docker/build-ctranslate2.sh`. On arm64 the build uses the CTranslate2 release wheel and takes a few minutes.
 
 Run the unit tests (in the image, with the real model) and the linter, then the smoke test (needs only Docker):
 
@@ -272,7 +278,8 @@ The smoke test starts the image read-only on an internal Docker network, transla
 paragraphs and checks that the English is not empty and keeps the paragraphs, that the streamed translation is the
 same, that errors are answered, and that the model is unloaded when idle and loaded again by the next request. It
 prints the times and the memory of the container. `SMOKE_MEASURE=1` also times a page and a text of 100,000
-characters.
+characters. `SMOKE_NAME=<prefix>` sets the prefix of the container and network names the test creates (default
+`translation-gateway-smoke`); set it to avoid name clashes on a shared Docker host.
 
 The unit tests also run outside the image, with a stand-in for CTranslate2:
 

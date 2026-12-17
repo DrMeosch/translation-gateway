@@ -2,7 +2,8 @@
 #
 # Translation with OPUS-MT models and CTranslate2, OpenAI-compatible POST /v1/chat/completions on port 8000.
 # One image per platform from this file (README "Build locally"):
-#   linux/amd64   NVIDIA GPU when one is present (CUDA 12, compute capability 5.0 and newer), CPU otherwise
+#   linux/amd64   NVIDIA GPU when one is present (compute capability 5.0 and newer; host driver 575 or newer, or
+#                 a 535, 550, 560, 565, 570 or 580 branch), CPU otherwise
 #   linux/arm64   CPU
 # The target `test` runs the unit tests and the linter in the image: docker build --target test .
 # The workflow .github/workflows/image.yml builds, tests and publishes both platforms.
@@ -26,7 +27,8 @@ ARG ONEDNN_VERSION=3.1.1
 ARG ONEDNN_COMMIT=64f6bcbcbab628e96f33a62c3e975f8535a7bde4
 # Parallel compile jobs; each CUDA one needs a few GB of memory.
 ARG BUILD_JOBS
-# The GPU architectures to compile for, in CMake's format; empty: the list in docker/build-ctranslate2.sh.
+# The GPU architectures to compile for, in CMake's format; empty: the list in docker/build-ctranslate2.sh. For local
+# builds and tests only: the image translates on those GPU generations only, so never publish one built with it.
 ARG CUDA_ARCHITECTURES
 RUN apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
