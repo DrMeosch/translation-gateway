@@ -57,8 +57,37 @@ FROM scratch AS ctranslate2-amd64
 COPY --from=ctranslate2-build /opt/ctranslate2/ /opt/ctranslate2/
 
 # arm64 installs CTranslate2's release wheel (CPU only) from requirements.txt instead.
+# The wheel carries no licence texts, so those of CTranslate2, of the code compiled into it and of its OpenBLAS are
+# taken from the sources of the same release, checked against the expected commits.
 FROM ubuntu AS ctranslate2-arm64
-RUN mkdir -p /opt/ctranslate2/lib /opt/ctranslate2/wheel /opt/ctranslate2/licences
+ARG CTRANSLATE2_VERSION=4.9.3
+ARG CTRANSLATE2_COMMIT=d2922925f438c7056d6a746f409333a9b509ecee
+ARG OPENBLAS_VERSION=0.3.26
+ARG OPENBLAS_COMMIT=6c77e5e314474773a7749357b153caba4ec3817d
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git init -q /src/ctranslate2 \
+    && git -C /src/ctranslate2 fetch -q --depth 1 https://github.com/OpenNMT/CTranslate2 "refs/tags/v$CTRANSLATE2_VERSION" \
+    && [ "$(git -C /src/ctranslate2 rev-parse FETCH_HEAD^{commit})" = "$CTRANSLATE2_COMMIT" ] \
+    && git -C /src/ctranslate2 checkout -q FETCH_HEAD \
+    && git -C /src/ctranslate2 submodule update -q --init --depth 1 \
+        third_party/spdlog third_party/cpu_features third_party/ruy \
+    && git init -q /src/openblas \
+    && git -C /src/openblas fetch -q --depth 1 https://github.com/OpenMathLib/OpenBLAS "refs/tags/v$OPENBLAS_VERSION" \
+    && [ "$(git -C /src/openblas rev-parse FETCH_HEAD^{commit})" = "$OPENBLAS_COMMIT" ] \
+    && git -C /src/openblas checkout -q FETCH_HEAD \
+    && mkdir -p /opt/ctranslate2/lib /opt/ctranslate2/wheel /opt/ctranslate2/licences \
+    && cp /src/ctranslate2/LICENSE /opt/ctranslate2/licences/CTranslate2-LICENSE \
+    && cp /src/openblas/LICENSE /opt/ctranslate2/licences/OpenBLAS-LICENSE \
+    && for dir in spdlog cpu_features ruy; do \
+        found=; \
+        for file in /src/ctranslate2/third_party/$dir/LICENSE*; do \
+            [ -f "$file" ] || continue; \
+            cp "$file" "/opt/ctranslate2/licences/$dir-$(basename "$file")" && found=1; \
+        done; \
+        [ -n "$found" ] || { echo "no licence in third_party/$dir" >&2; exit 1; }; \
+    done
 
 FROM ctranslate2-${TARGETARCH} AS ctranslate2
 
