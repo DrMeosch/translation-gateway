@@ -1,0 +1,12 @@
+# The build context: what the Dockerfile copies
+*
+!Dockerfile
+!docker/
+!LICENSE
+!THIRD-PARTY.md
+!models.toml
+!pyproject.toml
+!requirements*.txt
+!translation_gateway/
+!tests/
+**/__pycache__

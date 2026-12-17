@@ -1,0 +1,10 @@
+# Runtime dependencies; requirements.txt pins them:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements.in -o requirements.txt
+# CTranslate2: the arm64 image installs the release wheel (CPU only). The amd64 image builds the same release from
+# source with CUDA kernels for older GPUs (Dockerfile, stage ctranslate2) and installs only its dependencies from here.
+ctranslate2==4.9.3 ; platform_machine == "aarch64"
+numpy
+pyyaml
+sentencepiece
+starlette
+uvicorn

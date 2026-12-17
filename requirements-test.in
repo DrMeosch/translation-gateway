@@ -1,0 +1,5 @@
+# Test and lint dependencies; requirements-test.txt pins them:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements-test.in -c requirements.txt -o requirements-test.txt
+httpx
+pytest
+ruff

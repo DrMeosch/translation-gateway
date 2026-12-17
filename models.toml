@@ -1,0 +1,38 @@
+# The models of the image. The build downloads the files of each model from its Hugging Face repository at the
+# pinned revision, checks them against their SHA-256 and converts the model for CTranslate2
+# (docker/convert-models.py); the gateway serves every model listed here under its `id`.
+#
+# To add a language pair, add a [[model]] table for another OPUS-MT (MarianMT) model and rebuild the image. The files
+# are the ones of the revision that the conversion reads; their SHA-256 are in the repository's file list on
+# Hugging Face (the LFS files) or can be computed after a download (sha256sum).
+#
+#   id          the model name of the API (`model` of a request); lowercase letters, digits, dots and dashes
+#   repository  the Hugging Face repository
+#   revision    the full commit of the repository. Use one with the weights in safetensors format (model.safetensors):
+#               the conversion does not load pickled weights (pytorch_model.bin), which can run code
+#   source      language of the input, target: language of the translation (ISO 639-1)
+#   licence     the licence of the model, as its model card states it
+#   [model.files]  file name = SHA-256, for every file the conversion reads (config.json, generation_config.json,
+#                  model.safetensors, source.spm, target.spm, tokenizer_config.json, vocab.json) and the model card
+#                  README.md, which the image keeps next to the converted model
+
+# The revision is 1a922f3b32a8e809e17a47d4b32142d8105924e5 (main) plus model.safetensors, the same weights converted
+# from pytorch_model.bin by Hugging Face's conversion bot (pull request #6 of the repository); the other files are
+# those of main, unchanged.
+[[model]]
+id = "opus-mt-de-en"
+repository = "Helsinki-NLP/opus-mt-de-en"
+revision = "6f6b23ef5ef8a586414ad9d2b7dda64ca5352935"
+source = "de"
+target = "en"
+licence = "Apache-2.0"
+
+[model.files]
+"config.json" = "89368ef76ea89581025cdf605caac75b8a22af2c1a90ec57c8a5001f10537eeb"
+"generation_config.json" = "e5cccf365761fb31175fc978a75f5e857a822f173d0e447aa3a25d7cbcda15a4"
+"model.safetensors" = "5b1a66c79f6e871eb01b8818819e29bbdb6a25139af210b97b6efbf862493b4d"
+"source.spm" = "bbd1f495eea99c8e21ae086d9146e0fa7b096c3dfdd9ba07ab8b631889df5c9b"
+"target.spm" = "678f2a1177d8389f67b66299762dcc4fc567e89b07e212ba91b0c56daecf47ce"
+"tokenizer_config.json" = "51c3c3260d27cb7c4d11d0c53752b8fe87f2367129d7636fa917ce588b97306c"
+"vocab.json" = "0d70d89fee4a8b4ef99a56d712163baadcabd5600a597f71515547ee70306329"
+"README.md" = "ae6f262ce3e16c3ee213703b6e89bdc744e6c8d784a1f286a3de8abc86667e89"

@@ -1,0 +1,18 @@
+[project]
+name = "translation-gateway"
+version = "0.1.0"
+description = "OpenAI-compatible text translation service for OPUS-MT (MarianMT) models with CTranslate2"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

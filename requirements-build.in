@@ -1,0 +1,7 @@
+# Build dependencies of the CTranslate2 Python module that the amd64 image builds from source (Dockerfile, stage
+# ctranslate2); requirements-build.txt pins them:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements-build.in -o requirements-build.txt
+# pybind11 is the version CTranslate2 4.9.3 builds with (python/pyproject.toml of its release).
+pybind11==2.13.6
+setuptools
+wheel
