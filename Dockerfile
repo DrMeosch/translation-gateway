@@ -73,6 +73,7 @@ RUN git init -q /src/ctranslate2 \
     && git -C /src/ctranslate2 checkout -q FETCH_HEAD \
     && git -C /src/ctranslate2 submodule update -q --init --depth 1 \
         third_party/spdlog third_party/cpu_features third_party/ruy \
+    && git -C /src/ctranslate2/third_party/ruy submodule update -q --init --depth 1 third_party/cpuinfo \
     && git init -q /src/openblas \
     && git -C /src/openblas fetch -q --depth 1 https://github.com/OpenMathLib/OpenBLAS "refs/tags/v$OPENBLAS_VERSION" \
     && [ "$(git -C /src/openblas rev-parse FETCH_HEAD^{commit})" = "$OPENBLAS_COMMIT" ] \
@@ -80,11 +81,11 @@ RUN git init -q /src/ctranslate2 \
     && mkdir -p /opt/ctranslate2/lib /opt/ctranslate2/wheel /opt/ctranslate2/licences \
     && cp /src/ctranslate2/LICENSE /opt/ctranslate2/licences/CTranslate2-LICENSE \
     && cp /src/openblas/LICENSE /opt/ctranslate2/licences/OpenBLAS-LICENSE \
-    && for dir in spdlog cpu_features ruy; do \
+    && for dir in spdlog cpu_features ruy ruy/third_party/cpuinfo; do \
         found=; \
         for file in /src/ctranslate2/third_party/$dir/LICENSE*; do \
             [ -f "$file" ] || continue; \
-            cp "$file" "/opt/ctranslate2/licences/$dir-$(basename "$file")" && found=1; \
+            cp "$file" "/opt/ctranslate2/licences/$(basename "$dir")-$(basename "$file")" && found=1; \
         done; \
         [ -n "$found" ] || { echo "no licence in third_party/$dir" >&2; exit 1; }; \
     done

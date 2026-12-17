@@ -41,8 +41,8 @@ model conversion) are not part of the published images. The licence texts that t
     redistribution in applications.
 - arm64: the release wheel `ctranslate2==4.9.3` from PyPI, built by the CTranslate2 project with
   [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS) (BSD-3-Clause), [Ruy](https://github.com/google/ruy)
-  (Apache-2.0), cpu_features and spdlog, and bundling the GCC OpenMP runtime `libgomp` (GPL-3.0 or later with the
-  GCC Runtime Library Exception). The image adds the licence texts of CTranslate2, spdlog, cpu_features, Ruy and
+  (Apache-2.0) with its [cpuinfo](https://github.com/pytorch/cpuinfo) (BSD-2-Clause), cpu_features and spdlog, and bundling the GCC OpenMP runtime `libgomp` (GPL-3.0 or later with the
+  GCC Runtime Library Exception). The image adds the licence texts of CTranslate2, spdlog, cpu_features, Ruy, cpuinfo and
   OpenBLAS `v0.3.26` (commit `6c77e5e314474773a7749357b153caba4ec3817d`) from their sources at the pinned commits, in
   `/usr/share/doc/translation-gateway/ctranslate2`. The licence of the wheel's `libgomp`, the same GCC library, is in
   `/usr/share/doc/libgomp1/copyright`.
